@@ -11,6 +11,8 @@ import net.minecraft.fluid.Fluid;
 import net.minecraft.fluid.Fluids;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.network.codec.PacketCodec;
+import net.minecraft.network.codec.PacketCodecs;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkSectionPos;
 import net.minecraft.world.LightType;
@@ -117,14 +119,15 @@ public class ChunkSummary {
 		}
 	}
 
+	public static final PacketCodec<PacketByteBuf, HashMap<Integer, LayerSummary>> LAYER_SUMMARY_PACKET_CODEC =
+		PacketCodecs.map(
+			HashMap::new,
+			PacketCodecs.INTEGER,
+			PacketCodec.of(LayerSummary::writeBuf, LayerSummary::fromBuf)
+	);
+
 	public ChunkSummary(PacketByteBuf buf) {
-		layers.putAll(buf.readMap(PacketByteBuf::readVarInt, (b) -> {
-			if (b.readByte() == 0) {
-				return null;
-			} else {
-				return LayerSummary.fromBuf(buf);
-			}
-		}));
+		layers.putAll(LAYER_SUMMARY_PACKET_CODEC.decode(buf));
 		this.airCount = -1;
 	}
 
@@ -141,14 +144,11 @@ public class ChunkSummary {
 	}
 
 	public void writeBuf(PacketByteBuf buf) {
-		buf.writeMap(layers, PacketByteBuf::writeVarInt, (b, summary) -> {
-			if (summary == null) {
-				b.writeByte(0);
-			} else {
-				b.writeByte(1);
-				summary.writeBuf(buf);
-			}
+		HashMap<Integer, LayerSummary> encodedMap = new HashMap<>(layers.size());
+		layers.forEach((layerY, layerSummary) -> {
+			if (layerSummary != null) encodedMap.put(layerY, layerSummary);
 		});
+		LAYER_SUMMARY_PACKET_CODEC.encode(buf, encodedMap);
 	}
 
 	public void remap(Map<Integer, Integer> biomeRemap, Map<Integer, Integer> blockRemap) {

@@ -146,7 +146,7 @@ public class SurveyorClientCommands {
 	}
 
 	private static ServerCommandSource sourceForPos(FabricClientCommandSource source) {
-		return new ServerCommandSource(null, source.getPosition(), source.getRotation(), null, PermissionPredicate.NONE, null, null, null, source.getEntity());
+		return new ServerCommandSource(null, source.getPosition(), source.getRotation(), null, PermissionPredicate.NONE, source.getEntity().getName(), null);
 	}
 
 	public static void registerCommands(CommandDispatcher<FabricClientCommandSource> dispatcher, CommandRegistryAccess registryAccess) {
