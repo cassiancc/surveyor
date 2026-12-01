@@ -12,15 +12,51 @@ import java.util.function.Predicate;
 public class SurveyorPermissions {
 	public static PermissionSourcePredicate<ServerCommandSource> OPERATOR_UNFROZEN = new PermissionSourcePredicate<>(DefaultPermissionChecks.GAMEMASTERS); // FIXME check Surveyor.CONFIG.landmarks != SystemMode.FROZEN
 
-	public static record Require(Permission permission) implements PermissionCheck {
-		public static final MapCodec<Require> CODEC = RecordCodecBuilder.mapCodec((instance) -> instance.group(Permission.CODEC.fieldOf("permission").forGetter(Require::permission)).apply(instance, Require::new));
+	public static final PermissionSourcePredicate<ServerCommandSource> LANDMARKS_ENABLED = new PermissionSourcePredicate<>(LandmarksEnabledCheck.INSTANCE);
 
-		public MapCodec<Require> getCodec() {
-			return CODEC;
+	private static class LandmarksEnabledCheck implements PermissionCheck {
+		private static final LandmarksEnabledCheck INSTANCE = new LandmarksEnabledCheck();
+		public static final MapCodec<LandmarksEnabledCheck> CODEC = MapCodec.unit(INSTANCE);
+		@Override
+		public boolean allows(PermissionPredicate permissions) {
+			return Surveyor.CONFIG.landmarks != SystemMode.DISABLED;
 		}
 
-		public boolean allows(final PermissionPredicate permissions) {
-			return permissions.hasPermission(this.permission);
+		@Override
+		public MapCodec<? extends PermissionCheck> getCodec() {
+			return CODEC;
+		}
+	}
+
+	public static final PermissionSourcePredicate<ServerCommandSource> DEBUG_COMMANDS = new PermissionSourcePredicate<>(DebugCommands.INSTANCE);
+
+	private static class DebugCommands implements PermissionCheck {
+		private static final DebugCommands INSTANCE = new DebugCommands();
+		public static final MapCodec<DebugCommands> CODEC = MapCodec.unit(INSTANCE);
+		@Override
+		public boolean allows(PermissionPredicate permissions) {
+			return Surveyor.CONFIG.landmarks != SystemMode.DISABLED;
+		}
+
+		@Override
+		public MapCodec<? extends PermissionCheck> getCodec() {
+			return CODEC;
+		}
+	}
+
+	public static final PermissionSourcePredicate<ServerCommandSource> LANDMARKS_UNFROZEN = new PermissionSourcePredicate<>(LandmarksUnfrozen.INSTANCE);
+
+	private static class LandmarksUnfrozen implements PermissionCheck {
+		private static final LandmarksUnfrozen INSTANCE = new LandmarksUnfrozen();
+		public static final MapCodec<LandmarksUnfrozen> CODEC = MapCodec.unit(INSTANCE);
+		@Override
+		public boolean allows(PermissionPredicate permissions) {
+			return Surveyor.CONFIG.landmarks != SystemMode.FROZEN;
+		}
+
+		@Override
+		public MapCodec<? extends PermissionCheck> getCodec() {
+			return CODEC;
 		}
 	}
 }

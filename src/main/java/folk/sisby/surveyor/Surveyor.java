@@ -108,6 +108,7 @@ public class Surveyor implements ModInitializer {
 	public void onInitialize() {
 		SurveyorNetworking.init();
 		LandmarkComponentTypes.touch();
+		SurveyorCommands.register();
 		CommandRegistrationCallback.EVENT.register(SurveyorCommands::registerCommands);
 		ServerPlayConnectionEvents.JOIN.register(ServerSummary::onPlayerJoin);
 		ServerChunkEvents.CHUNK_LOAD.register(WorldTerrain::onChunkLoad);

@@ -6,11 +6,14 @@ import com.google.common.collect.Table;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import folk.sisby.surveyor.config.NetworkMode;
-import folk.sisby.surveyor.config.SystemMode;
 import folk.sisby.surveyor.landmark.Landmark;
 import folk.sisby.surveyor.landmark.WorldLandmarks;
 import folk.sisby.surveyor.landmark.component.LandmarkComponentType;
@@ -19,20 +22,20 @@ import folk.sisby.surveyor.mixin.AccessServerPlayerEntity;
 import folk.sisby.surveyor.structure.WorldStructures;
 import folk.sisby.surveyor.terrain.WorldTerrain;
 import folk.sisby.surveyor.util.TextUtil;
+import io.netty.buffer.ByteBuf;
 import net.minecraft.command.CommandRegistryAccess;
 import net.minecraft.command.DefaultPermissions;
-import net.minecraft.command.argument.BlockPosArgumentType;
-import net.minecraft.command.argument.DefaultPosArgument;
-import net.minecraft.command.argument.DimensionArgumentType;
-import net.minecraft.command.argument.IdentifierArgumentType;
-import net.minecraft.command.argument.ItemStackArgument;
-import net.minecraft.command.argument.ItemStackArgumentType;
-import net.minecraft.command.argument.StringArgument;
-import net.minecraft.command.argument.TextArgumentType;
-import net.minecraft.command.argument.UuidArgumentType;
+import net.minecraft.command.argument.*;
 import net.minecraft.command.permission.DefaultPermissionChecks;
+import net.minecraft.command.suggestion.CustomSuggestionType;
+import net.minecraft.command.suggestion.SuggestionProviders;
 import net.minecraft.command.suggestion.SuggestionSource;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NbtSizeTracker;
+import net.minecraft.network.codec.PacketCodec;
+import net.minecraft.network.codec.PacketCodecs;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.Registry;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
@@ -457,40 +460,113 @@ public class SurveyorCommands {
 		return 1;
 	}
 
-	private static CompletableFuture<Suggestions> suggestLandmarks(CommandContext<ServerCommandSource> c, SuggestionsBuilder b, boolean global) {
-		ServerPlayerEntity player = c.getSource().getPlayer();
-		if (player == null) return b.buildFuture();
-		boolean op = player.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS);
-		NetworkMode mode = global ? Surveyor.CONFIG.networking.landmarks : Surveyor.CONFIG.networking.waypoints;
-		SurveyorExploration exploration = op || mode.atLeast(NetworkMode.SERVER) ? null : mode.atLeast(NetworkMode.GROUP) ? SurveyorExploration.ofShared(player) : SurveyorExploration.of(player);
-		ServerWorld world;
-		try {
-			world = DimensionArgumentType.getDimensionArgument(c, "dim");
-		} catch (CommandSyntaxException e) {
-			throw new RuntimeException(e);
-		}
-		WorldLandmarks landmarks = WorldLandmarks.of(world);
-		if (landmarks == null) return b.buildFuture();
-		return SuggestionSource.suggestIdentifiers(global ? landmarks.asMap(WorldLandmarks.GLOBAL, exploration).keySet() : landmarks.asMap(exploration).columnKeySet(), b);
+	public static void register() {
+		Registry.register(Registries.COMMAND_SUGGESTION_TYPE, Surveyor.id("suggest_landmarks"), SuggestLandmarks.TYPE);
+		Registry.register(Registries.COMMAND_SUGGESTION_TYPE, Surveyor.id("suggest_owners"), SuggestOwners.TYPE);
 	}
 
-	private static CompletableFuture<Suggestions> suggestOwners(CommandContext<ServerCommandSource> c, SuggestionsBuilder b) {
-		ServerPlayerEntity player = c.getSource().getPlayer();
-		if (player == null) return b.buildFuture();
-		boolean op = player.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS);
-		SurveyorExploration exploration = op || Surveyor.CONFIG.networking.waypoints.atLeast(NetworkMode.SERVER) ? null : Surveyor.CONFIG.networking.waypoints.atLeast(NetworkMode.GROUP) ? SurveyorExploration.ofShared(player) : SurveyorExploration.of(player);
-		ServerWorld world;
-		Identifier id;
-		try {
-			world = DimensionArgumentType.getDimensionArgument(c, "dim");
-			id = c.getArgument("id", Identifier.class);
-		} catch (CommandSyntaxException e) {
-			throw new RuntimeException(e);
+	public static class SuggestLandmarks implements CustomSuggestionType {
+
+		public static SuggestLandmarks GLOBAL = new SuggestLandmarks(true);
+		public static SuggestLandmarks LOCAL = new SuggestLandmarks(false);
+		
+		public static final MapCodec<SuggestLandmarks> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+				Codec.BOOL.fieldOf("global").forGetter(SuggestLandmarks::global)
+			)
+			.apply(instance, SuggestLandmarks::new));
+		public static final PacketCodec<ByteBuf, SuggestLandmarks> STREAM_CODEC =  PacketCodecs.codec(RecordCodecBuilder.create(instance -> instance.group(
+				Codec.BOOL.fieldOf("global").forGetter(SuggestLandmarks::global)
+			)
+			.apply(instance, SuggestLandmarks::new)), NbtSizeTracker::forPacket); // fixme proper stream codec
+		public static final CustomSuggestionType.Serializer<SuggestLandmarks> TYPE =
+			new Serializer<>(CODEC, STREAM_CODEC);
+
+		private final boolean global;
+
+		private Boolean global() {
+			return global;
 		}
-		WorldLandmarks landmarks = WorldLandmarks.of(world);
-		if (landmarks == null) return b.buildFuture();
-		return SuggestionSource.suggestMatching(landmarks.asMap(exploration).columnMap().get(id).keySet().stream().map(UUID::toString), b);
+
+		// The constructor can be private as the suggestion is always created
+		// through its type.
+		private SuggestLandmarks(boolean global) {
+			this.global = global;
+		}
+
+		@Override
+		public Serializer<? extends CustomSuggestionType> getSerializer() {
+			return TYPE;
+		}
+
+		@Override
+		public CompletableFuture<Suggestions> getSuggestions(CommandContext<? extends SuggestionSource> c, SuggestionsBuilder b) {
+			var entity = c.getSource().getPlayer();
+			if (!(entity instanceof ServerPlayerEntity player)) return b.buildFuture();
+			boolean op = player.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS);
+			NetworkMode mode = global ? Surveyor.CONFIG.networking.landmarks : Surveyor.CONFIG.networking.waypoints;
+			SurveyorExploration exploration = op || mode.atLeast(NetworkMode.SERVER) ? null : mode.atLeast(NetworkMode.GROUP) ? SurveyorExploration.ofShared(player) : SurveyorExploration.of(player);
+			ServerWorld world;
+			try {
+				var server = (CommandContext<ServerCommandSource>) c.getSource();
+				world = DimensionArgumentType.getDimensionArgument(server, "dim");
+			} catch (CommandSyntaxException e) {
+				throw new RuntimeException(e);
+			}
+			WorldLandmarks landmarks = WorldLandmarks.of(world);
+			if (landmarks == null) return b.buildFuture();
+			return SuggestionSource.suggestIdentifiers(global ? landmarks.asMap(WorldLandmarks.GLOBAL, exploration).keySet() : landmarks.asMap(exploration).columnKeySet(), b);
+
+		}
 	}
+
+	public static class SuggestOwners implements CustomSuggestionType {
+
+		public static SuggestOwners INSTANCE = new SuggestOwners();
+
+		public static final Serializer<SuggestOwners> TYPE = CustomSuggestionType.unitSerializer(INSTANCE);
+		
+		// The constructor can be private as the suggestion is always created
+		// through its type.
+		private SuggestOwners() {
+		}
+
+		@Override
+		public Serializer<? extends CustomSuggestionType> getSerializer() {
+			return TYPE;
+		}
+
+		@Override
+		public CompletableFuture<Suggestions> getSuggestions(CommandContext<? extends SuggestionSource> c, SuggestionsBuilder b) {
+			var entity = c.getSource().getPlayer();
+			if (!(entity instanceof ServerPlayerEntity player)) return b.buildFuture();
+			boolean op = player.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS);
+			SurveyorExploration exploration = op || Surveyor.CONFIG.networking.waypoints.atLeast(NetworkMode.SERVER) ? null : Surveyor.CONFIG.networking.waypoints.atLeast(NetworkMode.GROUP) ? SurveyorExploration.ofShared(player) : SurveyorExploration.of(player);
+			ServerWorld world;
+			Identifier id;
+			try {
+				var server = (CommandContext<ServerCommandSource>) c.getSource();
+				world = DimensionArgumentType.getDimensionArgument(server, "dim");
+				id = c.getArgument("id", Identifier.class);
+			} catch (CommandSyntaxException e) {
+				throw new RuntimeException(e);
+			}
+			WorldLandmarks landmarks = WorldLandmarks.of(world);
+			if (landmarks == null) return b.buildFuture();
+			return SuggestionSource.suggestMatching(landmarks.asMap(exploration).columnMap().get(id).keySet().stream().map(UUID::toString), b);
+		}
+	}
+
+	public static final SuggestionProvider<ServerCommandSource> SUGGEST_PLAYERS_TO_SHARE = SuggestionProviders.getSuggestionProvider(
+		(server, c, b) -> SuggestionSource.suggestMatching(server.getPlayerManager().getPlayerList().stream().filter(p -> c.getSource().getPlayer() != p).map(p -> p.getGameProfile().name()), b)
+	);
+
+	public static final SuggestionProvider<ServerCommandSource> SUGGEST_LANDMARKS = SuggestionProviders.getSuggestionProvider(
+		(server, c, b) -> SuggestionSource.suggestIdentifiers(LandmarkComponentType.keySet(), b)
+	);
+
+	public static final SuggestionProvider<ServerCommandSource> SUGGEST_FORMATTING = SuggestionProviders.getSuggestionProvider(
+		(server, c, s) -> SuggestionSource.suggestMatching(Arrays.stream(Formatting.values()).map(Formatting::name).toList(), s)
+	);
 
 	public static <T> T map(CommandContext<ServerCommandSource> context, SurveyorCommandExecutor<T> executor, boolean feedback) {
 		ServerPlayerEntity player = context.getSource().getPlayer();
@@ -508,7 +584,10 @@ public class SurveyorCommands {
 		return Objects.requireNonNullElse(map(context, executor, true), 0);
 	}
 
+
+
 	public static void registerCommands(CommandDispatcher<ServerCommandSource> dispatcher, CommandRegistryAccess registryAccess, CommandManager.RegistrationEnvironment environment) {
+
 		dispatcher.register(
 			CommandManager.literal("surveyor")
 				.executes(c -> execute(c, SurveyorCommands::info))
@@ -517,7 +596,7 @@ public class SurveyorCommands {
 						.executes(c -> execute(c, SurveyorCommands::informGlobal)) :
 					CommandManager.literal("share")
 						.then(CommandManager.argument("player", StringArgument.word())
-							.suggests((c, b) -> SuggestionSource.suggestMatching(c.getSource().getServer().getPlayerManager().getPlayerList().stream().filter(p -> c.getSource().getPlayer() != p).map(p -> p.getGameProfile().name()), b))
+							.suggests(SUGGEST_PLAYERS_TO_SHARE)
 							.executes(c -> execute(c, (s, p, e, f) -> share(s, p, f, c.getArgument("player", String.class))))
 						)
 				).then(Surveyor.CONFIG.networking.globalSharing ?
@@ -527,9 +606,10 @@ public class SurveyorCommands {
 						.executes(c -> execute(c, SurveyorCommands::unshare))
 				)
 		);
+
 		dispatcher.register(
 			CommandManager.literal("landmarks")
-				.requires(c -> Surveyor.CONFIG.landmarks != SystemMode.DISABLED)
+				.requires(SurveyorPermissions.LANDMARKS_ENABLED)
 				.executes(c -> execute(c, (s, p, e, f) -> getLandmarks(s, p, f, true)))
 				.then(CommandManager.literal("new")
 					.requires(SurveyorPermissions.OPERATOR_UNFROZEN)
@@ -553,6 +633,7 @@ public class SurveyorCommands {
 							}))
 						)
 					)
+
 					.then(CommandManager.literal("id")
 						.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 							.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
@@ -578,10 +659,10 @@ public class SurveyorCommands {
 				.then(CommandManager.literal("append")
 					.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 					.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-						.suggests((c, b) -> suggestLandmarks(c, b, true))
+						.suggests(SuggestLandmarks.GLOBAL.toProvider())
 						.then(CommandManager.literal("surveyor:color")
 							.then(CommandManager.argument("color", StringArgument.greedy())
-								.suggests((c, s) -> SuggestionSource.suggestMatching(Arrays.stream(Formatting.values()).map(Formatting::name).toList(), s))
+								.suggests(SUGGEST_FORMATTING)
 								.executes(c -> execute(c, (s, p, e, f) -> {
 									try {
 										return appendColor(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), WorldLandmarks.GLOBAL, c.getArgument("id", Identifier.class), c.getArgument("color", String.class));
@@ -596,9 +677,9 @@ public class SurveyorCommands {
 				.then(CommandManager.literal("trim")
 					.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 					.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-						.suggests((c, b) -> suggestLandmarks(c, b, true))
+						.suggests(SuggestLandmarks.GLOBAL.toProvider())
 						.then(CommandManager.argument("component", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> SuggestionSource.suggestIdentifiers(LandmarkComponentType.keySet(), b))
+							.suggests(SUGGEST_LANDMARKS)
 							.executes(c -> execute(c, (s, p, e, f) -> {
 								try {
 									return trimLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), WorldLandmarks.GLOBAL, c.getArgument("id", Identifier.class), c.getArgument("component", Identifier.class));
@@ -612,7 +693,7 @@ public class SurveyorCommands {
 				.then(CommandManager.literal("view")
 					.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 						.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> suggestLandmarks(c, b, true))
+							.suggests(SuggestLandmarks.GLOBAL.toProvider())
 							.executes(c -> execute(c, (s, p, e, f) -> {
 								try {
 									return viewLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), WorldLandmarks.GLOBAL, c.getArgument("id", Identifier.class), false);
@@ -624,10 +705,10 @@ public class SurveyorCommands {
 					)
 				)
 				.then(CommandManager.literal("raw")
-					.requires(c -> Surveyor.CONFIG.debugCommands)
+					.requires(SurveyorPermissions.DEBUG_COMMANDS)
 					.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 						.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> suggestLandmarks(c, b, true))
+							.suggests(SuggestLandmarks.GLOBAL.toProvider())
 							.executes(c -> execute(c, (s, p, e, f) -> {
 								try {
 									return viewLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), WorldLandmarks.GLOBAL, c.getArgument("id", Identifier.class), true);
@@ -642,7 +723,7 @@ public class SurveyorCommands {
 					.requires(SurveyorPermissions.OPERATOR_UNFROZEN)
 					.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 						.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> suggestLandmarks(c, b, true))
+							.suggests(SuggestLandmarks.GLOBAL.toProvider())
 							.executes(c -> execute(c, (s, p, e, f) -> {
 								try {
 									return removeLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), WorldLandmarks.GLOBAL, c.getArgument("id", Identifier.class));
@@ -656,15 +737,15 @@ public class SurveyorCommands {
 		);
 		dispatcher.register(
 			CommandManager.literal("waypoints")
-				.requires(c -> Surveyor.CONFIG.landmarks != SystemMode.DISABLED)
+				.requires(SurveyorPermissions.LANDMARKS_ENABLED)
 				.executes(c -> execute(c, (s, p, e, f) -> getLandmarks(s, p, f, false)))
 				.then(CommandManager.literal("new")
-					.requires(c -> Surveyor.CONFIG.landmarks != SystemMode.FROZEN)
+					.requires(SurveyorPermissions.LANDMARKS_UNFROZEN)
 					.then(CommandManager.literal("block")
 						.then(CommandManager.argument("pos", BlockPosArgumentType.blockPos())
 							.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 								.then(CommandManager.argument("owner", UuidArgumentType.uuid())
-									.suggests(SurveyorCommands::suggestOwners)
+									.suggests(SuggestOwners.INSTANCE.toProvider())
 									.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 									.executes(c -> execute(c, (s, p, e, f) -> {
 										try {
@@ -745,13 +826,13 @@ public class SurveyorCommands {
 				.then(CommandManager.literal("append")
 					.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 					.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-						.suggests((c, b) -> suggestLandmarks(c, b, true))
+						.suggests(SuggestLandmarks.GLOBAL.toProvider())
 						.then(CommandManager.literal("surveyor:color")
 							.then(CommandManager.argument("color", StringArgument.greedy())
-								.suggests((c, s) -> SuggestionSource.suggestMatching(Arrays.stream(Formatting.values()).map(Formatting::name), s))
+								.suggests(SUGGEST_FORMATTING)
 								.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 									.then(CommandManager.argument("owner", UuidArgumentType.uuid())
-									.suggests(SurveyorCommands::suggestOwners)
+									.suggests(SuggestOwners.INSTANCE.toProvider())
 										.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 										.executes(c -> execute(c, (s, p, e, f) -> {
 											try {
@@ -787,12 +868,12 @@ public class SurveyorCommands {
 				.then(CommandManager.literal("trim")
 					.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 					.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-						.suggests((c, b) -> suggestLandmarks(c, b, true))
+						.suggests(SuggestLandmarks.GLOBAL.toProvider())
 						.then(CommandManager.argument("component", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> SuggestionSource.suggestIdentifiers(LandmarkComponentType.keySet(), b))
+							.suggests(SUGGEST_LANDMARKS)
 							.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 								.then(CommandManager.argument("owner", UuidArgumentType.uuid())
-									.suggests(SurveyorCommands::suggestOwners)
+									.suggests(SuggestOwners.INSTANCE.toProvider())
 									.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 									.executes(c -> execute(c, (s, p, e, f) -> {
 										try {
@@ -827,9 +908,9 @@ public class SurveyorCommands {
 				.then(CommandManager.literal("view")
 					.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 						.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> suggestLandmarks(c, b, false))
+							.suggests(SuggestLandmarks.LOCAL.toProvider())
 							.then(CommandManager.argument("owner", UuidArgumentType.uuid())
-									.suggests(SurveyorCommands::suggestOwners)
+									.suggests(SuggestOwners.INSTANCE.toProvider())
 								.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 								.executes(c -> execute(c, (s, p, e, f) -> {
 									try {
@@ -854,12 +935,12 @@ public class SurveyorCommands {
 					)
 				)
 				.then(CommandManager.literal("raw")
-					.requires(c -> Surveyor.CONFIG.debugCommands)
+					.requires(SurveyorPermissions.DEBUG_COMMANDS)
 					.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 						.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> suggestLandmarks(c, b, true))
+							.suggests(SuggestLandmarks.GLOBAL.toProvider())
 							.then(CommandManager.argument("owner", UuidArgumentType.uuid())
-									.suggests(SurveyorCommands::suggestOwners)
+									.suggests(SuggestOwners.INSTANCE.toProvider())
 								.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 								.executes(c -> execute(c, (s, p, e, f) -> {
 									try {
@@ -884,12 +965,12 @@ public class SurveyorCommands {
 					)
 				)
 				.then(CommandManager.literal("remove")
-					.requires(c -> Surveyor.CONFIG.landmarks != SystemMode.FROZEN)
+					.requires(SurveyorPermissions.LANDMARKS_UNFROZEN)
 					.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 						.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> suggestLandmarks(c, b, false))
+							.suggests(SuggestLandmarks.LOCAL.toProvider())
 							.then(CommandManager.argument("owner", UuidArgumentType.uuid())
-									.suggests(SurveyorCommands::suggestOwners)
+									.suggests(SuggestOwners.INSTANCE.toProvider())
 								.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 								.executes(c -> execute(c, (s, p, e, f) -> {
 									try {
