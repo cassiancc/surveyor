@@ -4,6 +4,7 @@ import folk.sisby.surveyor.Surveyor;
 import folk.sisby.surveyor.landmark.Landmark;
 import folk.sisby.surveyor.landmark.WorldLandmarks;
 import folk.sisby.surveyor.landmark.component.LandmarkComponentTypes;
+import net.minecraft.component.type.FireworkExplosionComponent;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.DyeColor;
 import net.minecraft.util.Identifier;
@@ -34,9 +35,9 @@ public class MixinNetherPortal {
 		if (!(world instanceof ServerWorld serverWorld)) return;
 		WorldLandmarks landmarks = WorldLandmarks.of(serverWorld);
 		if (landmarks == null) return;
-		Identifier id = Identifier.of(PointOfInterestTypes.NETHER_PORTAL.getValue().getNamespace(), "poi/%s/%s/%s/%s".formatted(PointOfInterestTypes.NETHER_PORTAL.getValue().getPath(), lowerCorner.getX(), lowerCorner.getY(), lowerCorner.getZ()));
+		Identifier id = Identifier.of(PointOfInterestTypes.NETHER_PORTAL.getKey().get().getValue().getNamespace(), "poi/%s/%s/%s/%s".formatted(PointOfInterestTypes.NETHER_PORTAL.getKey().get().getValue().getPath(), lowerCorner.getX(), lowerCorner.getY(), lowerCorner.getZ()));
 		landmarks.put(Landmark.global(id, builder -> LandmarkComponentTypes.forBlock(builder, serverWorld, lowerCorner)
-			.add(LandmarkComponentTypes.COLOR, DyeColor.PURPLE.getFireworkColor())
+			.add(LandmarkComponentTypes.COLOR, FireworkExplosionComponent.getRgb(DyeColor.PURPLE))
 			.add(LandmarkComponentTypes.BOX, BlockBox.create(lowerCorner, this.lowerCorner.offset(Direction.UP, this.height - 1).offset(negativeDir, width - 1)))
 		));
 	}

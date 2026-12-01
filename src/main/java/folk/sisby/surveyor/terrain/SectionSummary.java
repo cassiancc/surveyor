@@ -33,6 +33,6 @@ public record SectionSummary(Palette<BlockState> blockPalette, int[] blockIndice
 	}
 
 	public RegistryEntry<Biome> getBiomeEntry(PalettesFactory factory, int relativeX, int y, int relativeZ, int bottomY, int topY) {
-		return biomePalette().get(biomeIndices()[factory.biomeStrategy().computeIndex(BiomeCoords.fromBlock(relativeX) & 3, MathHelper.clamp(BiomeCoords.fromBlock(y), BiomeCoords.fromBlock(bottomY), BiomeCoords.fromBlock(topY) - 1) & 3, BiomeCoords.fromBlock(relativeZ) & 3)]);
+		return biomePalette().get(biomeIndices()[factory.biomeStrategy().computeIndex(BiomeCoords.fromBlock(relativeX) & 3, Math.clamp(BiomeCoords.fromBlock(y), BiomeCoords.fromBlock(bottomY), BiomeCoords.fromBlock(topY) - 1) & 3, BiomeCoords.fromBlock(relativeZ) & 3)]);
 	}
 }

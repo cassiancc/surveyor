@@ -164,7 +164,7 @@ public class WorldStructures {
 		RegionPos regionPos = RegionPos.of(start.getPos());
 		RegistryKey<Structure> key = world.getRegistryManager().getOrThrow(RegistryKeys.STRUCTURE).getKey(start.getStructure()).orElseThrow();
 		Optional<RegistryKey<StructureType<?>>> type = world.getRegistryManager().getOrThrow(RegistryKeys.STRUCTURE_TYPE).getKey(start.getStructure().getType());
-		if (!start.hasChildren()) {
+		if (start.getChildren().isEmpty()) {
 			Surveyor.LOGGER.error("Cowardly refusing to save structure {} as it has no pieces! Report this to the structure mod author!", key.getValue());
 			return;
 		}

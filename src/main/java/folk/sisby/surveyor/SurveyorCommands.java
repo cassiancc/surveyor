@@ -4,7 +4,6 @@ import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
 import com.google.common.collect.Table;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -21,7 +20,6 @@ import folk.sisby.surveyor.structure.WorldStructures;
 import folk.sisby.surveyor.terrain.WorldTerrain;
 import folk.sisby.surveyor.util.TextUtil;
 import net.minecraft.command.CommandRegistryAccess;
-import net.minecraft.command.CommandSource;
 import net.minecraft.command.DefaultPermissions;
 import net.minecraft.command.argument.BlockPosArgumentType;
 import net.minecraft.command.argument.DefaultPosArgument;
@@ -29,8 +27,11 @@ import net.minecraft.command.argument.DimensionArgumentType;
 import net.minecraft.command.argument.IdentifierArgumentType;
 import net.minecraft.command.argument.ItemStackArgument;
 import net.minecraft.command.argument.ItemStackArgumentType;
+import net.minecraft.command.argument.StringArgument;
 import net.minecraft.command.argument.TextArgumentType;
 import net.minecraft.command.argument.UuidArgumentType;
+import net.minecraft.command.permission.DefaultPermissionChecks;
+import net.minecraft.command.suggestion.SuggestionSource;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.CommandManager;
@@ -470,7 +471,7 @@ public class SurveyorCommands {
 		}
 		WorldLandmarks landmarks = WorldLandmarks.of(world);
 		if (landmarks == null) return b.buildFuture();
-		return CommandSource.suggestIdentifiers(global ? landmarks.asMap(WorldLandmarks.GLOBAL, exploration).keySet() : landmarks.asMap(exploration).columnKeySet(), b);
+		return SuggestionSource.suggestIdentifiers(global ? landmarks.asMap(WorldLandmarks.GLOBAL, exploration).keySet() : landmarks.asMap(exploration).columnKeySet(), b);
 	}
 
 	private static CompletableFuture<Suggestions> suggestOwners(CommandContext<ServerCommandSource> c, SuggestionsBuilder b) {
@@ -488,7 +489,7 @@ public class SurveyorCommands {
 		}
 		WorldLandmarks landmarks = WorldLandmarks.of(world);
 		if (landmarks == null) return b.buildFuture();
-		return CommandSource.suggestMatching(landmarks.asMap(exploration).columnMap().get(id).keySet().stream().map(UUID::toString), b);
+		return SuggestionSource.suggestMatching(landmarks.asMap(exploration).columnMap().get(id).keySet().stream().map(UUID::toString), b);
 	}
 
 	public static <T> T map(CommandContext<ServerCommandSource> context, SurveyorCommandExecutor<T> executor, boolean feedback) {
@@ -515,8 +516,8 @@ public class SurveyorCommands {
 					CommandManager.literal("share")
 						.executes(c -> execute(c, SurveyorCommands::informGlobal)) :
 					CommandManager.literal("share")
-						.then(CommandManager.argument("player", StringArgumentType.word())
-							.suggests((c, b) -> CommandSource.suggestMatching(c.getSource().getServer().getPlayerManager().getPlayerList().stream().filter(p -> c.getSource().getPlayer() != p).map(p -> p.getGameProfile().name()), b))
+						.then(CommandManager.argument("player", StringArgument.word())
+							.suggests((c, b) -> SuggestionSource.suggestMatching(c.getSource().getServer().getPlayerManager().getPlayerList().stream().filter(p -> c.getSource().getPlayer() != p).map(p -> p.getGameProfile().name()), b))
 							.executes(c -> execute(c, (s, p, e, f) -> share(s, p, f, c.getArgument("player", String.class))))
 						)
 				).then(Surveyor.CONFIG.networking.globalSharing ?
@@ -531,7 +532,7 @@ public class SurveyorCommands {
 				.requires(c -> Surveyor.CONFIG.landmarks != SystemMode.DISABLED)
 				.executes(c -> execute(c, (s, p, e, f) -> getLandmarks(s, p, f, true)))
 				.then(CommandManager.literal("new")
-					.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS) && Surveyor.CONFIG.landmarks != SystemMode.FROZEN)
+					.requires(SurveyorPermissions.OPERATOR_UNFROZEN)
 					.then(CommandManager.literal("block")
 						.then(CommandManager.argument("pos", BlockPosArgumentType.blockPos())
 							.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
@@ -556,9 +557,9 @@ public class SurveyorCommands {
 						.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 							.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
 								.then(CommandManager.argument("pos", BlockPosArgumentType.blockPos())
-									.then(CommandManager.argument("icon", ItemStackArgumentType.itemStack(registryAccess))
-										.then(CommandManager.argument("name", StringArgumentType.string())
-											.then(CommandManager.argument("lore", TextArgumentType.text(registryAccess))
+									.then(CommandManager.argument("icon", ItemStackArgumentType.itemStack())
+										.then(CommandManager.argument("name", StringArgument.quoted())
+											.then(CommandManager.argument("lore", TextArgumentType.text())
 												.executes(c -> execute(c, (s, p, e, f) -> {
 													try {
 														return addIdLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), WorldLandmarks.GLOBAL, c.getArgument("id", Identifier.class), c.getArgument("pos", DefaultPosArgument.class).toAbsoluteBlockPos(c.getSource()), ItemStackArgumentType.getItemStackArgument(c, "icon"), Text.of(c.getArgument("name", String.class)), c.getArgument("lore", Text.class));
@@ -575,12 +576,12 @@ public class SurveyorCommands {
 					)
 				)
 				.then(CommandManager.literal("append")
-					.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+					.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 					.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
 						.suggests((c, b) -> suggestLandmarks(c, b, true))
 						.then(CommandManager.literal("surveyor:color")
-							.then(CommandManager.argument("color", StringArgumentType.greedyString())
-								.suggests((c, s) -> CommandSource.suggestMatching(Arrays.stream(Formatting.values()).map(Formatting::name).toList(), s))
+							.then(CommandManager.argument("color", StringArgument.greedy())
+								.suggests((c, s) -> SuggestionSource.suggestMatching(Arrays.stream(Formatting.values()).map(Formatting::name).toList(), s))
 								.executes(c -> execute(c, (s, p, e, f) -> {
 									try {
 										return appendColor(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), WorldLandmarks.GLOBAL, c.getArgument("id", Identifier.class), c.getArgument("color", String.class));
@@ -593,11 +594,11 @@ public class SurveyorCommands {
 					)
 				)
 				.then(CommandManager.literal("trim")
-					.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+					.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 					.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
 						.suggests((c, b) -> suggestLandmarks(c, b, true))
 						.then(CommandManager.argument("component", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> CommandSource.suggestIdentifiers(LandmarkComponentType.keySet(), b))
+							.suggests((c, b) -> SuggestionSource.suggestIdentifiers(LandmarkComponentType.keySet(), b))
 							.executes(c -> execute(c, (s, p, e, f) -> {
 								try {
 									return trimLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), WorldLandmarks.GLOBAL, c.getArgument("id", Identifier.class), c.getArgument("component", Identifier.class));
@@ -638,7 +639,7 @@ public class SurveyorCommands {
 					)
 				)
 				.then(CommandManager.literal("remove")
-					.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS) && Surveyor.CONFIG.landmarks != SystemMode.FROZEN)
+					.requires(SurveyorPermissions.OPERATOR_UNFROZEN)
 					.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 						.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
 							.suggests((c, b) -> suggestLandmarks(c, b, true))
@@ -664,7 +665,7 @@ public class SurveyorCommands {
 							.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 								.then(CommandManager.argument("owner", UuidArgumentType.uuid())
 									.suggests(SurveyorCommands::suggestOwners)
-									.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+									.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 									.executes(c -> execute(c, (s, p, e, f) -> {
 										try {
 											return addBlockLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), UuidArgumentType.getUuid(c, "owner"), c.getArgument("pos", DefaultPosArgument.class).toAbsoluteBlockPos(c.getSource()));
@@ -699,9 +700,9 @@ public class SurveyorCommands {
 							.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 								.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
 									.then(CommandManager.argument("pos", BlockPosArgumentType.blockPos())
-										.then(CommandManager.argument("icon", ItemStackArgumentType.itemStack(registryAccess))
-											.then(CommandManager.argument("name", StringArgumentType.string())
-												.then(CommandManager.argument("lore", TextArgumentType.text(registryAccess))
+										.then(CommandManager.argument("icon", ItemStackArgumentType.itemStack())
+											.then(CommandManager.argument("name", StringArgument.quoted())
+												.then(CommandManager.argument("lore", TextArgumentType.text())
 													.executes(c -> execute(c, (s, p, e, f) -> {
 														try {
 															return addIdLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), UuidArgumentType.getUuid(c, "uuid"), c.getArgument("id", Identifier.class), c.getArgument("pos", DefaultPosArgument.class).toAbsoluteBlockPos(c.getSource()), ItemStackArgumentType.getItemStackArgument(c, "icon"), Text.of(c.getArgument("name", String.class)), c.getArgument("lore", Text.class));
@@ -719,9 +720,9 @@ public class SurveyorCommands {
 						.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 							.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
 								.then(CommandManager.argument("pos", BlockPosArgumentType.blockPos())
-									.then(CommandManager.argument("icon", ItemStackArgumentType.itemStack(registryAccess))
-										.then(CommandManager.argument("name", StringArgumentType.string())
-											.then(CommandManager.argument("lore", TextArgumentType.text(registryAccess))
+									.then(CommandManager.argument("icon", ItemStackArgumentType.itemStack())
+										.then(CommandManager.argument("name", StringArgument.quoted())
+											.then(CommandManager.argument("lore", TextArgumentType.text())
 												.executes(c -> execute(c, (s, p, e, f) -> {
 													try {
 														if (p == null) {
@@ -742,16 +743,16 @@ public class SurveyorCommands {
 					)
 				)
 				.then(CommandManager.literal("append")
-					.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+					.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 					.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
 						.suggests((c, b) -> suggestLandmarks(c, b, true))
 						.then(CommandManager.literal("surveyor:color")
-							.then(CommandManager.argument("color", StringArgumentType.greedyString())
-								.suggests((c, s) -> CommandSource.suggestMatching(Arrays.stream(Formatting.values()).map(Formatting::name), s))
+							.then(CommandManager.argument("color", StringArgument.greedy())
+								.suggests((c, s) -> SuggestionSource.suggestMatching(Arrays.stream(Formatting.values()).map(Formatting::name), s))
 								.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 									.then(CommandManager.argument("owner", UuidArgumentType.uuid())
 									.suggests(SurveyorCommands::suggestOwners)
-										.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+										.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 										.executes(c -> execute(c, (s, p, e, f) -> {
 											try {
 												return appendColor(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), UuidArgumentType.getUuid(c, "owner"), c.getArgument("id", Identifier.class), c.getArgument("color", String.class));
@@ -784,15 +785,15 @@ public class SurveyorCommands {
 					)
 				)
 				.then(CommandManager.literal("trim")
-					.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+					.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 					.then(CommandManager.argument("id", IdentifierArgumentType.identifier())
 						.suggests((c, b) -> suggestLandmarks(c, b, true))
 						.then(CommandManager.argument("component", IdentifierArgumentType.identifier())
-							.suggests((c, b) -> CommandSource.suggestIdentifiers(LandmarkComponentType.keySet(), b))
+							.suggests((c, b) -> SuggestionSource.suggestIdentifiers(LandmarkComponentType.keySet(), b))
 							.then(CommandManager.argument("dim", DimensionArgumentType.dimension())
 								.then(CommandManager.argument("owner", UuidArgumentType.uuid())
 									.suggests(SurveyorCommands::suggestOwners)
-									.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+									.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 									.executes(c -> execute(c, (s, p, e, f) -> {
 										try {
 											return trimLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), UuidArgumentType.getUuid(c, "owner"), c.getArgument("id", Identifier.class), c.getArgument("component", Identifier.class));
@@ -829,7 +830,7 @@ public class SurveyorCommands {
 							.suggests((c, b) -> suggestLandmarks(c, b, false))
 							.then(CommandManager.argument("owner", UuidArgumentType.uuid())
 									.suggests(SurveyorCommands::suggestOwners)
-								.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+								.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 								.executes(c -> execute(c, (s, p, e, f) -> {
 									try {
 										return viewLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), UuidArgumentType.getUuid(c, "owner"), c.getArgument("id", Identifier.class), false);
@@ -859,7 +860,7 @@ public class SurveyorCommands {
 							.suggests((c, b) -> suggestLandmarks(c, b, true))
 							.then(CommandManager.argument("owner", UuidArgumentType.uuid())
 									.suggests(SurveyorCommands::suggestOwners)
-								.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+								.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 								.executes(c -> execute(c, (s, p, e, f) -> {
 									try {
 										return viewLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), UuidArgumentType.getUuid(c, "owner"), c.getArgument("id", Identifier.class), true);
@@ -889,7 +890,7 @@ public class SurveyorCommands {
 							.suggests((c, b) -> suggestLandmarks(c, b, false))
 							.then(CommandManager.argument("owner", UuidArgumentType.uuid())
 									.suggests(SurveyorCommands::suggestOwners)
-								.requires(c -> c.getPermissions().hasPermission(DefaultPermissions.GAMEMASTERS))
+								.requires(CommandManager.requirePermissionLevel(DefaultPermissionChecks.GAMEMASTERS))
 								.executes(c -> execute(c, (s, p, e, f) -> {
 									try {
 										return removeLandmark(p, f, DimensionArgumentType.getDimensionArgument(c, "dim"), UuidArgumentType.getUuid(c, "owner"), c.getArgument("id", Identifier.class));

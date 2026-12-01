@@ -33,7 +33,7 @@ public record S2CUpdateRegionPacket(RegistryKey<World> dimension, boolean shared
 		RegionPos.PACKET_CODEC, S2CUpdateRegionPacket::regionPos,
 		PacketCodecs.INTEGER.collect(PacketCodecs.toList()), S2CUpdateRegionPacket::biomePalette,
 		PacketCodecs.INTEGER.collect(PacketCodecs.toList()), S2CUpdateRegionPacket::blockPalette,
-		PacketCodecs.codec(Codecs.BIT_SET), S2CUpdateRegionPacket::set,
+		PacketCodecs.BIT_SET, S2CUpdateRegionPacket::set,
 		PacketCodec.of(ChunkSummary::writeBuf, ChunkSummary::new).collect(PacketCodecs.toList()), S2CUpdateRegionPacket::chunks,
 		(pair, rp, bi, bl, s, c) -> new S2CUpdateRegionPacket(pair.getFirst(), pair.getSecond(), rp, bi, bl, s, c)
 	);

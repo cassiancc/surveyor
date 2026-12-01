@@ -69,14 +69,14 @@ public class ChunkSummary {
 						BlockState state = section.getBlockState(palettesFactory, x, y, z);
 						Fluid fluid = state.getFluidState().getFluid();
 
-						if (!((AccessAbstractBlock) state.getBlock()).isCollidable() && fluid.matchesType(Fluids.EMPTY)) {
+						if (!((AccessAbstractBlock) state.getBlock()).isCollidable() && fluid.equals(Fluids.EMPTY)) {
 							walkspaceHeight++;
 							waterDepth = 0;
 							if (walkspaceHeight >= MINIMUM_AIR_DEPTH && state.getMapColor(world, pos) != MapColor.CLEAR) {
 								carpetPos = pos;
 								carpetBlock = state.getBlock();
 							}
-						} else if (fluid.matchesType(Fluids.WATER) || fluid.matchesType(Fluids.FLOWING_WATER)) { // keep walkspace when traversing water
+						} else if (fluid.equals(Fluids.WATER)) { // keep walkspace when traversing water
 							waterDepth++;
 						} else { // Blocks Movement or Has Non-Water Fluid.
 							if (foundFloor == null) {

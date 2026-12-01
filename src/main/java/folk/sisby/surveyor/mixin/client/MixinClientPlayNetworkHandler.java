@@ -40,7 +40,7 @@ public abstract class MixinClientPlayNetworkHandler implements SurveyorNetworkHa
 	private void onJoin(GameJoinS2CPacket packet, CallbackInfo ci) {
 		if (surveyor$summary != null) return; // some mods might do this
 		ClientPlayNetworkHandler self = (ClientPlayNetworkHandler) (Object) this;
-		surveyor$summary = new ClientSummary(packet.commonPlayerSpawnInfo().seed(), self);
+		surveyor$summary = new ClientSummary(packet.commonPlayerSpawnInfo().seaLevel(), self); // FIXME no more zoomed seed
 		surveyor$summary.connect();
 	}
 

@@ -27,7 +27,7 @@ public class RaycastUtil {
 		double bottom = player.getEntityWorld().getBottomY() - cameraPos.y;
 		double top = player.getEntityWorld().getTopYInclusive() - cameraPos.y;
 		if (y < bottom || y > top) { // Distance To Circular Planes
-			distance = Math.abs(MathHelper.clamp(y, bottom, top) / Math.sin(phi));
+			distance = Math.abs(Math.clamp(y, bottom, top) / Math.sin(phi));
 		} else { // Distance To Curved Surface
 			distance = Math.sqrt(y * y + blockRadius * blockRadius);
 		}

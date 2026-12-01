@@ -23,6 +23,7 @@ import folk.sisby.surveyor.util.DispatchMapCodec;
 import folk.sisby.surveyor.util.MapUtil;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.component.type.FireworkExplosionComponent;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtOps;
@@ -132,7 +133,7 @@ public class WorldLandmarks {
 						outMap.put(owner, id, Landmark.create(owner, id, b -> b
 							.add(LandmarkComponentTypes.POS, pos)
 							.add(LandmarkComponentTypes.BOX, !landmark.contains("box") ? null : BlockBox.CODEC.decode(NbtOps.INSTANCE, landmark.get("box")).resultOrPartial(Surveyor.LOGGER::error).map(Pair::getFirst).orElse(null))
-							.add(LandmarkComponentTypes.COLOR, dye == null ? null : dye.getFireworkColor())
+							.add(LandmarkComponentTypes.COLOR, dye == null ? null : FireworkExplosionComponent.getRgb(dye))
 							.add(LandmarkComponentTypes.NAME, landmark.contains("name") ? null : TextCodecs.CODEC.decode(NbtOps.INSTANCE, landmark.get("name")).resultOrPartial(Surveyor.LOGGER::error).map(Pair::getFirst).orElse(null))
 							.add(LandmarkComponentTypes.SEED, landmark.getInt("seed").orElse(null))
 							.add(LandmarkComponentTypes.TIME, landmark.getLong("created").orElse(null))

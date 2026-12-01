@@ -14,6 +14,7 @@ import folk.sisby.surveyor.util.RegionPos;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.nbt.NbtSizeTracker;
 import net.minecraft.network.RegistryByteBuf;
 import net.minecraft.network.codec.PacketCodec;
 import net.minecraft.network.codec.PacketCodecs;
@@ -39,7 +40,7 @@ public interface SurveyorPacketCodecs {
 		RegistryKey.createPacketCodec(RegistryKeys.WORLD),
 		PacketCodecs.map(HashMap::new,
 			RegionPos.PACKET_CODEC,
-			PacketCodecs.codec(Codecs.BIT_SET)
+			PacketCodecs.BIT_SET
 		)
 	).xmap(MapUtil::asTable, Table::rowMap);
 
@@ -54,7 +55,7 @@ public interface SurveyorPacketCodecs {
 		RegistryKey.createPacketCodec(RegistryKeys.WORLD),
 		PacketCodecs.map(HashMap::new,
 			RegistryKey.createPacketCodec(RegistryKeys.STRUCTURE),
-			PacketCodecs.codec(Codec.LONG_STREAM).xmap(LongOpenHashSet::toSet, LongSet::longStream)
+			PacketCodecs.codec(Codec.LONG_STREAM, NbtSizeTracker::forPacket).xmap(LongOpenHashSet::toSet, LongSet::longStream)
 		)
 	).xmap(MapUtil::asTable, Table::rowMap);
 
@@ -86,8 +87,8 @@ public interface SurveyorPacketCodecs {
 
 	PacketCodec<RegistryByteBuf, Multimap<RegistryKey<Structure>, TagKey<Structure>>> STRUCTURE_TAGS = PacketCodecs.<RegistryByteBuf, RegistryKey<Structure>, List<TagKey<Structure>>, Map<RegistryKey<Structure>, List<TagKey<Structure>>>>map(HashMap::new,
 		RegistryKey.createPacketCodec(RegistryKeys.STRUCTURE),
-		PacketCodecs.codec(TagKey.codec(RegistryKeys.STRUCTURE)).collect(PacketCodecs.toList())
+		TagKey.packetCodec(RegistryKeys.STRUCTURE).collect(PacketCodecs.toList())
 	).xmap(MapUtil::asMultiMap, MapUtil::asListMap);
 
-	PacketCodec<ByteBuf, Table<UUID, Identifier, Landmark>> LANDMARK_SUMMARIES = PacketCodecs.codec(WorldLandmarks.CODEC);
+	PacketCodec<ByteBuf, Table<UUID, Identifier, Landmark>> LANDMARK_SUMMARIES = PacketCodecs.codec(WorldLandmarks.CODEC, NbtSizeTracker::forPacket);
 }
