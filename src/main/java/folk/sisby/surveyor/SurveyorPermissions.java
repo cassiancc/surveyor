@@ -3,6 +3,7 @@ package folk.sisby.surveyor;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import folk.sisby.surveyor.config.SystemMode;
+import net.minecraft.command.DefaultPermissions;
 import net.minecraft.command.permission.*;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
@@ -10,7 +11,22 @@ import net.minecraft.server.command.ServerCommandSource;
 import java.util.function.Predicate;
 
 public class SurveyorPermissions {
-	public static PermissionSourcePredicate<ServerCommandSource> OPERATOR_UNFROZEN = new PermissionSourcePredicate<>(DefaultPermissionChecks.GAMEMASTERS); // FIXME check Surveyor.CONFIG.landmarks != SystemMode.FROZEN
+
+	public static final PermissionSourcePredicate<ServerCommandSource> OPERATOR_UNFROZEN = new PermissionSourcePredicate<>(OperatorsUnfrozenCheck.INSTANCE);
+
+	private static class OperatorsUnfrozenCheck implements PermissionCheck {
+		private static final OperatorsUnfrozenCheck INSTANCE = new OperatorsUnfrozenCheck();
+		public static final MapCodec<OperatorsUnfrozenCheck> CODEC = MapCodec.unit(INSTANCE);
+		@Override
+		public boolean allows(PermissionPredicate permissions) {
+			return permissions.hasPermission(DefaultPermissions.GAMEMASTERS) && Surveyor.CONFIG.landmarks != SystemMode.FROZEN;
+		}
+
+		@Override
+		public MapCodec<? extends PermissionCheck> getCodec() {
+			return CODEC;
+		}
+	}
 
 	public static final PermissionSourcePredicate<ServerCommandSource> LANDMARKS_ENABLED = new PermissionSourcePredicate<>(LandmarksEnabledCheck.INSTANCE);
 

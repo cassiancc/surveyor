@@ -5,5 +5,7 @@ import com.mojang.authlib.GameProfile;
 public interface SurveyorNetworkHandler {
 	ClientSummary surveyor$getSummary();
 
+	void surveyor$setSummary(ClientSummary summary);
+
 	GameProfile getProfile();
 }

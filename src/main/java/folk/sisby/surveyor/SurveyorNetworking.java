@@ -6,18 +6,7 @@ import com.google.common.collect.Table;
 import folk.sisby.surveyor.config.NetworkMode;
 import folk.sisby.surveyor.landmark.Landmark;
 import folk.sisby.surveyor.landmark.WorldLandmarks;
-import folk.sisby.surveyor.packet.C2SKnownLandmarksPacket;
-import folk.sisby.surveyor.packet.C2SKnownStructuresPacket;
-import folk.sisby.surveyor.packet.C2SKnownTerrainPacket;
-import folk.sisby.surveyor.packet.C2SPacket;
-import folk.sisby.surveyor.packet.S2CGroupAmendedPacket;
-import folk.sisby.surveyor.packet.S2CUpdateRegionPacket;
-import folk.sisby.surveyor.packet.SyncLandmarksRequestedPacket;
-import folk.sisby.surveyor.packet.S2CGroupChangedPacket;
-import folk.sisby.surveyor.packet.S2CGroupUpdatedPacket;
-import folk.sisby.surveyor.packet.S2CStructuresAddedPacket;
-import folk.sisby.surveyor.packet.SyncLandmarksAddedPacket;
-import folk.sisby.surveyor.packet.SyncLandmarksRemovedPacket;
+import folk.sisby.surveyor.packet.*;
 import folk.sisby.surveyor.structure.WorldStructures;
 import folk.sisby.surveyor.terrain.WorldTerrain;
 import folk.sisby.surveyor.util.MapUtil;
@@ -60,6 +49,7 @@ public class SurveyorNetworking {
 		PayloadTypeRegistry.clientboundPlay().register(SyncLandmarksAddedPacket.ID, SyncLandmarksAddedPacket.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(SyncLandmarksRemovedPacket.ID, SyncLandmarksRemovedPacket.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(SyncLandmarksRequestedPacket.ID, SyncLandmarksRequestedPacket.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(S2CSeedPacket.ID, S2CSeedPacket.CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(C2SKnownTerrainPacket.ID, (packet, context) -> handleServer(packet, context, SurveyorNetworking::handleKnownTerrain));
 		ServerPlayNetworking.registerGlobalReceiver(C2SKnownStructuresPacket.ID, (packet, context) -> handleServer(packet, context, SurveyorNetworking::handleKnownStructures));

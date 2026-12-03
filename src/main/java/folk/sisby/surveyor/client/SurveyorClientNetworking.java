@@ -11,6 +11,7 @@ import folk.sisby.surveyor.packet.S2CGroupAmendedPacket;
 import folk.sisby.surveyor.packet.S2CGroupChangedPacket;
 import folk.sisby.surveyor.packet.S2CGroupUpdatedPacket;
 import folk.sisby.surveyor.packet.S2CPacket;
+import folk.sisby.surveyor.packet.S2CSeedPacket;
 import folk.sisby.surveyor.packet.S2CStructuresAddedPacket;
 import folk.sisby.surveyor.packet.S2CUpdateRegionPacket;
 import folk.sisby.surveyor.packet.SyncLandmarksAddedPacket;
@@ -47,6 +48,7 @@ public class SurveyorClientNetworking {
 		ClientPlayNetworking.registerGlobalReceiver(SyncLandmarksAddedPacket.ID, (packet, context) -> handleClient(packet, context, SurveyorClientNetworking::handleLandmarksAdded));
 		ClientPlayNetworking.registerGlobalReceiver(SyncLandmarksRemovedPacket.ID, (packet, context) -> handleClient(packet, context, SurveyorClientNetworking::handleLandmarksRemoved));
 		ClientPlayNetworking.registerGlobalReceiver(SyncLandmarksRequestedPacket.ID, (packet, context) -> handleClient(packet, context, SurveyorClientNetworking::handleLandmarksRequested));
+		ClientPlayNetworking.registerGlobalReceiver(S2CSeedPacket.ID, SurveyorClientNetworking::handleSeed); // run unguarded as this is still necessary in singleplayer
 	}
 
 	private static void handleTerrainAdded(ClientPlayNetworkHandler handler, S2CUpdateRegionPacket packet) {
@@ -125,6 +127,14 @@ public class SurveyorClientNetworking {
 		WorldSummary summary = world == null ? null : WorldSummary.of(world);
 		if (summary != null && !summary.isClient()) return;
 		MinecraftClient.getInstance().execute(() -> handler.handle(context.client().getNetworkHandler(), packet));
+	}
+
+	private static void handleSeed(S2CSeedPacket packet, ClientPlayNetworking.Context context) {
+		ClientPlayNetworkHandler self = context.client().getNetworkHandler();
+		var clientSummary = new ClientSummary(packet.seed(), self);
+		((SurveyorNetworkHandler) self).surveyor$setSummary(clientSummary);
+		clientSummary.connect();
+		Surveyor.LOGGER.info("[Surveyor] Received hashed seed: {}", packet.seed());
 	}
 
 	public interface ClientPacketHandler<T> {

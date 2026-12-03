@@ -19,6 +19,7 @@ import folk.sisby.surveyor.landmark.WorldLandmarks;
 import folk.sisby.surveyor.landmark.component.LandmarkComponentType;
 import folk.sisby.surveyor.landmark.component.LandmarkComponentTypes;
 import folk.sisby.surveyor.mixin.AccessServerPlayerEntity;
+import folk.sisby.surveyor.packet.S2CSeedPacket;
 import folk.sisby.surveyor.structure.WorldStructures;
 import folk.sisby.surveyor.terrain.WorldTerrain;
 import folk.sisby.surveyor.util.TextUtil;
@@ -474,10 +475,11 @@ public class SurveyorCommands {
 				Codec.BOOL.fieldOf("global").forGetter(SuggestLandmarks::global)
 			)
 			.apply(instance, SuggestLandmarks::new));
-		public static final PacketCodec<ByteBuf, SuggestLandmarks> STREAM_CODEC =  PacketCodecs.codec(RecordCodecBuilder.create(instance -> instance.group(
-				Codec.BOOL.fieldOf("global").forGetter(SuggestLandmarks::global)
-			)
-			.apply(instance, SuggestLandmarks::new)), NbtSizeTracker::forPacket); // fixme proper stream codec
+		public static final PacketCodec<ByteBuf, SuggestLandmarks> STREAM_CODEC = PacketCodec.tuple(
+			PacketCodecs.BOOLEAN,
+			SuggestLandmarks::global,
+			SuggestLandmarks::new
+		);
 		public static final CustomSuggestionType.Serializer<SuggestLandmarks> TYPE =
 			new Serializer<>(CODEC, STREAM_CODEC);
 

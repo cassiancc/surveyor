@@ -33,16 +33,13 @@ public abstract class MixinClientPlayNetworkHandler implements SurveyorNetworkHa
 		return surveyor$summary;
 	}
 
+	@Override
+	public void surveyor$setSummary(ClientSummary summary) {
+		surveyor$summary = summary;
+	}
+
 	@Accessor
 	public abstract GameProfile getProfile();
-
-	@Inject(method = "onGameJoin", at = @At("TAIL"))
-	private void onJoin(GameJoinS2CPacket packet, CallbackInfo ci) {
-		if (surveyor$summary != null) return; // some mods might do this
-		ClientPlayNetworkHandler self = (ClientPlayNetworkHandler) (Object) this;
-		surveyor$summary = new ClientSummary(packet.commonPlayerSpawnInfo().seaLevel(), self); // FIXME no more zoomed seed
-		surveyor$summary.connect();
-	}
 
 	@Inject(method = "clearWorld", at = @At("HEAD"))
 	void saveOnDisconnect(CallbackInfo ci) {
